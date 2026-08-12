@@ -1,8 +1,15 @@
 package com.example.camstudio.camera
 
+import android.util.Log
 import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.lifecycle.LifecycleOwner
+import androidx.core.content.ContextCompat
 import com.example.camstudio.model.CameraSource
 
 class CameraController(
@@ -52,11 +59,76 @@ class CameraController(
         return cameras
     }
 
-    fun startCamera(camera: CameraSource) {
+    private var cameraProvider: ProcessCameraProvider? = null
+    fun startCamera(
+        camera: CameraSource,
+        previewView: PreviewView,
+        lifecycleOwner: LifecycleOwner
+    ) {
 
+        val cameraProviderFuture =
+            ProcessCameraProvider.getInstance(context)
+
+        cameraProviderFuture.addListener({
+
+            val provider = cameraProviderFuture.get()
+
+            cameraProvider = provider
+
+            val preview = Preview.Builder()
+                .build()
+
+            preview.surfaceProvider =
+                previewView.surfaceProvider
+
+            val cameraSelector = CameraSelector.Builder()
+                .addCameraFilter { cameraInfos ->
+
+                    cameraInfos.filter { cameraInfo ->
+
+                        cameraInfo.toString().contains(
+                            camera.id
+                        )
+                    }
+                }
+                .build()
+
+            try {
+
+                provider.unbindAll()
+
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    cameraSelector,
+                    preview
+                )
+
+                Log.d(
+                    "CamStudio",
+                    "Camera ${camera.id} started"
+                )
+
+            } catch (e: Exception) {
+
+                Log.e(
+                    "CamStudio",
+                    "Error starting camera",
+                    e
+                )
+            }
+
+        }, ContextCompat.getMainExecutor(context))
     }
 
-    fun stopCamera(camera: CameraSource) {
+    fun stopCamera() {
 
+        cameraProvider?.unbindAll()
+
+        cameraProvider = null
+
+        Log.d(
+            "CamStudio",
+            "Camera stopped"
+        )
     }
 }

@@ -1,5 +1,6 @@
 package com.example.camstudio.ui
 
+import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -12,14 +13,28 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.camstudio.camera.CameraController
+import com.example.camstudio.connection.ConnectionController
 import com.example.camstudio.model.AudioSource
 import com.example.camstudio.model.CameraSource
+import com.example.camstudio.ui.components.CameraPreview
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.content.ContextCompat
+
 
 @Composable
 fun CamStudioForm(
@@ -27,12 +42,60 @@ fun CamStudioForm(
     microphones: List<AudioSource>
 ) {
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val context = LocalContext.current
+
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val cameraPermissionLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission()
+        ) { granted ->
+
+            hasCameraPermission = granted
+        }
+
+    val cameraController = remember {
+        CameraController(context)
+    }
     var selectedCamera by remember {
         mutableStateOf<CameraSource?>(null)
     }
 
     var selectedMicrophone by remember {
         mutableStateOf<AudioSource?>(null)
+    }
+
+    val connectionController = remember {
+        ConnectionController(context)
+    }
+
+    var cameraRunning by remember {
+        mutableStateOf(false)
+    }
+
+    val previewView = remember {
+        PreviewView(context)
+    }
+
+
+    LaunchedEffect(Unit) {
+        connectionController.start()
+
+        if (!hasCameraPermission) {
+
+            cameraPermissionLauncher.launch(
+                Manifest.permission.CAMERA
+            )
+        }
     }
 
     Column(
@@ -63,15 +126,39 @@ fun CamStudioForm(
                 selectedMicrophone = it
             }
         )
-
+        ConnectionInfo(
+            ip = connectionController.ip,
+            port = 8080,
+            connected = true
+        )
         Spacer(
             modifier = Modifier.height(16.dp)
         )
 
+
+
         Button(
             onClick = {
-                // DEBUG:
-                // acá posteriormente iniciaremos la cámara
+
+                if (!hasCameraPermission) {
+
+                    cameraPermissionLauncher.launch(
+                        Manifest.permission.CAMERA
+                    )
+
+                    return@Button
+                }
+
+                selectedCamera?.let { camera ->
+
+                    cameraController.startCamera(
+                        camera = camera,
+                        previewView = previewView,
+                        lifecycleOwner = lifecycleOwner
+                    )
+
+                    cameraRunning = true
+                }
             },
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -80,13 +167,24 @@ fun CamStudioForm(
 
         OutlinedButton(
             onClick = {
-                // DEBUG:
-                // acá posteriormente detenemos la cámara
+                cameraController.stopCamera()
+
+                cameraRunning = false
             },
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Stop")
         }
+        if (cameraRunning) {
+
+            CameraPreview(
+                previewView = previewView,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(300.dp)
+            )
+        }
+
     }
 }
 
