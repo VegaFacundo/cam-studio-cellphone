@@ -22,7 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.camstudio.camera.CameraController
+import com.example.camstudio.media.camera.CameraController
 import com.example.camstudio.connection.ConnectionController
 import com.example.camstudio.model.AudioSource
 import com.example.camstudio.model.CameraSource
@@ -32,19 +32,77 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.LaunchedEffect
 import androidx.core.content.ContextCompat
+import com.camstudio.media.camera.VideoEncoder
+import com.example.camstudio.media.audio.AudioController
+import com.example.camstudio.state.Controllers
+import com.example.camstudio.state.Device
 
 
 @Composable
 fun CamStudioForm(
-    cameras: List<CameraSource>,
-    microphones: List<AudioSource>
 ) {
-
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val context = LocalContext.current
+
+    val deviceState = remember {
+        Device()
+    }
+
+    val controllers = remember {
+        Controllers(
+            camera=CameraController(context, lifecycleOwner),
+            connection=ConnectionController(context = context),
+            microphone=AudioController(context ),
+            videoEncoder = VideoEncoder()
+            )
+    }
+
+    var cameraRunning by remember {
+        mutableStateOf(false)
+    }
+
+    val previewView = remember {
+        PreviewView(context)
+    }
+
+    fun startStreaming() {
+
+        val camera = deviceState.selectedCamera
+                ?: deviceState.cameras.firstOrNull()
+                ?: return
+        println(
+            "Cam Studio: iniciando streaming con " +
+                    camera.name
+        )
+        controllers.videoEncoder.start(
+            onEncodedData = { data, timestamp, flags ->
+                controllers.connection.sendVideo(
+                    data,
+                    timestamp,
+                    flags
+                )
+            }
+        )
+
+        controllers.camera.startCamera(
+            camera = camera,
+            encoderSurface = controllers.videoEncoder.inputSurface,
+            previewView = previewView,
+        )
+        cameraRunning = true
+
+    }
+
+    fun stopStreaming() {
+
+        controllers.videoEncoder.stop()
+
+        controllers.camera.stop()
+        cameraRunning = false
+    }
+
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -59,42 +117,35 @@ fun CamStudioForm(
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestPermission()
         ) { granted ->
-
             hasCameraPermission = granted
         }
 
-    val cameraController = remember {
-        CameraController(context)
-    }
-    var selectedCamera by remember {
-        mutableStateOf<CameraSource?>(null)
-    }
 
-    var selectedMicrophone by remember {
-        mutableStateOf<AudioSource?>(null)
-    }
+    LaunchedEffect(controllers.connection) {
+        controllers.connection.onClientConnected = {
+            startStreaming()
+            controllers.videoEncoder.getConfigBuffer()?.let { configBytes ->
+                controllers.connection.sendVideo(
+                    data = configBytes,
+                    presentationTimeUs = System.nanoTime() / 1000,
+                    flags = android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG
+                )
+                println("CamStudio: SPS/PPS re-enviados al cliente recién conectado")
+            }
+        }
 
-    val connectionController = remember {
-        ConnectionController(context)
+        controllers.connection.onClientDisconnected = {
+            stopStreaming()
+        }
     }
-
-    var cameraRunning by remember {
-        mutableStateOf(false)
-    }
-
-    val previewView = remember {
-        PreviewView(context)
-    }
-
 
     LaunchedEffect(Unit) {
-        connectionController.start()
-
+        controllers.connection.start()
+        deviceState.cameras = controllers.camera.getAvailableCameras()
+        deviceState.microphones = controllers.microphone.getAvailableMicrophones()
+        deviceState.selectedCamera = deviceState.cameras.firstOrNull()
         if (!hasCameraPermission) {
-
-            cameraPermissionLauncher.launch(
-                Manifest.permission.CAMERA
-            )
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -110,25 +161,25 @@ fun CamStudioForm(
         Text("Camera")
 
         CameraSelector(
-            cameras = cameras,
-            selectedCamera = selectedCamera,
+            cameras = deviceState.cameras,
+            selectedCamera = deviceState.selectedCamera,
             onCameraSelected = {
-                selectedCamera = it
+                deviceState.selectedCamera = it
             }
         )
 
         Text("Microphone")
 
         MicrophoneSelector(
-            microphones = microphones,
-            selectedMicrophone = selectedMicrophone,
+            microphones = deviceState.microphones,
+            selectedMicrophone = deviceState.selectedMicrophone,
             onMicrophoneSelected = {
-                selectedMicrophone = it
+                deviceState.selectedMicrophone = it
             }
         )
         ConnectionInfo(
-            ip = connectionController.ip,
-            port = 8080,
+            ip = controllers.connection.ip,
+            port = 5000,
             connected = true
         )
         Spacer(
@@ -149,12 +200,12 @@ fun CamStudioForm(
                     return@Button
                 }
 
-                selectedCamera?.let { camera ->
+                deviceState.selectedCamera?.let { camera ->
 
-                    cameraController.startCamera(
+                    controllers.camera.startCamera(
                         camera = camera,
+                        encoderSurface = controllers.videoEncoder.inputSurface,
                         previewView = previewView,
-                        lifecycleOwner = lifecycleOwner
                     )
 
                     cameraRunning = true
@@ -167,7 +218,7 @@ fun CamStudioForm(
 
         OutlinedButton(
             onClick = {
-                cameraController.stopCamera()
+                controllers.camera.stopCamera()
 
                 cameraRunning = false
             },
@@ -226,7 +277,6 @@ fun CameraSelector(
                         Text(camera.name)
                     },
                     onClick = {
-
                         onCameraSelected(camera)
 
                         expanded = false

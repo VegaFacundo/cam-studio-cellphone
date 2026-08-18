@@ -1,4 +1,4 @@
-package com.example.camstudio.audio
+package com.example.camstudio.media.audio
 
 import android.content.Context
 import android.media.AudioDeviceInfo
