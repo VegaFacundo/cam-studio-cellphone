@@ -134,7 +134,6 @@ class VideoEncoder(
 
                                     val processedData = convertToAnnexB(innerData, bufferInfo.flags)
 
-                                    // SI ES PAQUETE DE CONFIGURACIÓN (SPS/PPS / Flag 2), LO GUARDAMOS EN MEMORIA
                                     if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                                         configBuffer = processedData
                                         println("VideoEncoder: SPS/PPS guardado (${processedData.size} bytes)")

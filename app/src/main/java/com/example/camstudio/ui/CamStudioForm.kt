@@ -1,5 +1,7 @@
 package com.example.camstudio.ui
 
+import CameraSelector
+import MicrophoneSelector
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,9 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Button 
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,8 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.camstudio.media.camera.CameraController
 import com.example.camstudio.connection.ConnectionController
-import com.example.camstudio.model.AudioSource
-import com.example.camstudio.model.CameraSource
 import com.example.camstudio.ui.components.CameraPreview
 
 import android.Manifest
@@ -38,6 +36,11 @@ import com.example.camstudio.media.audio.AudioController
 import com.example.camstudio.state.Controllers
 import com.example.camstudio.state.Device
 
+import android.app.Activity
+import android.view.WindowManager
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.DisposableEffect
+
 
 @Composable
 fun CamStudioForm(
@@ -45,6 +48,7 @@ fun CamStudioForm(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val context = LocalContext.current
+    val activity = context as? Activity
 
     val deviceState = remember {
         Device()
@@ -67,6 +71,19 @@ fun CamStudioForm(
         PreviewView(context)
     }
 
+    var switchingCamera by remember { mutableStateOf(false) }
+
+    fun restartCamera() {
+        val camera = deviceState.selectedCamera ?: return
+
+        controllers.camera.startCamera(
+            camera = camera,
+            encoderSurface = controllers.videoEncoder.inputSurface,
+            previewView = previewView,
+            onSwitching = { switchingCamera = it }
+        )
+    }
+
     fun startStreaming() {
 
         val camera = deviceState.selectedCamera
@@ -86,11 +103,7 @@ fun CamStudioForm(
             }
         )
 
-        controllers.camera.startCamera(
-            camera = camera,
-            encoderSurface = controllers.videoEncoder.inputSurface,
-            previewView = previewView,
-        )
+        restartCamera()
         cameraRunning = true
 
     }
@@ -120,6 +133,24 @@ fun CamStudioForm(
             hasCameraPermission = granted
         }
 
+
+    DisposableEffect  (cameraRunning) {
+        if (cameraRunning) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    LaunchedEffect(deviceState.selectedCamera) {
+        if (cameraRunning) {
+            restartCamera()
+        }
+    }
 
     LaunchedEffect(controllers.connection) {
         controllers.connection.onClientConnected = {
@@ -152,6 +183,7 @@ fun CamStudioForm(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .statusBarsPadding()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -160,7 +192,7 @@ fun CamStudioForm(
 
         Text("Camera")
 
-        CameraSelector(
+        CameraSelector  (
             cameras = deviceState.cameras,
             selectedCamera = deviceState.selectedCamera,
             onCameraSelected = {
@@ -206,6 +238,7 @@ fun CamStudioForm(
                         camera = camera,
                         encoderSurface = controllers.videoEncoder.inputSurface,
                         previewView = previewView,
+                        onSwitching = { switchingCamera = it }
                     )
 
                     cameraRunning = true
@@ -230,108 +263,13 @@ fun CamStudioForm(
 
             CameraPreview(
                 previewView = previewView,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(300.dp)
+                modifier = Modifier.fillMaxWidth(),
+                switchingCamera = switchingCamera
             )
         }
 
     }
 }
 
-@Composable
-fun CameraSelector(
-    cameras: List<CameraSource>,
-    selectedCamera: CameraSource?,
-    onCameraSelected: (CameraSource) -> Unit
-) {
 
-    var expanded by remember {
-        mutableStateOf(false)
-    }
 
-    Column {
-
-        OutlinedButton(
-            onClick = {
-                expanded = true
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                selectedCamera?.name ?: "Select camera"
-            )
-        }
-
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = {
-                expanded = false
-            }
-        ) {
-
-            cameras.forEach { camera ->
-
-                DropdownMenuItem(
-                    text = {
-                        Text(camera.name)
-                    },
-                    onClick = {
-                        onCameraSelected(camera)
-
-                        expanded = false
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun MicrophoneSelector(
-    microphones: List<AudioSource>,
-    selectedMicrophone: AudioSource?,
-    onMicrophoneSelected: (AudioSource) -> Unit
-) {
-
-    var expanded by remember {
-        mutableStateOf(false)
-    }
-
-    Column {
-
-        OutlinedButton(
-            onClick = {
-                expanded = true
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                selectedMicrophone?.name ?: "Select microphone"
-            )
-        }
-
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = {
-                expanded = false
-            }
-        ) {
-
-            microphones.forEach { microphone ->
-
-                DropdownMenuItem(
-                    text = {
-                        Text(microphone.name)
-                    },
-                    onClick = {
-
-                        onMicrophoneSelected(microphone)
-
-                        expanded = false
-                    }
-                )
-            }
-        }
-    }
-}

@@ -12,8 +12,10 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.core.content.ContextCompat
 import com.example.camstudio.model.CameraSource
 import android.view.Surface
-import androidx.camera.camera2.interop.Camera2CameraInfo
-
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import android.util.Size
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
 
 class CameraController(
     private val context: Context,
@@ -21,8 +23,6 @@ class CameraController(
 ) {
 
     private var cameraProvider: ProcessCameraProvider? = null
-    private var cameraSelector =
-        CameraSelector.DEFAULT_BACK_CAMERA
 
     private var isRunning = false
 
@@ -72,8 +72,11 @@ class CameraController(
     fun startCamera(
         camera: CameraSource,
         previewView: PreviewView?,
-        encoderSurface: Surface?
+        encoderSurface: Surface?,
+        onSwitching: ((Boolean) -> Unit)? = null
     ) {
+        onSwitching?.invoke(true)
+
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
 
         cameraProviderFuture.addListener({
@@ -87,41 +90,44 @@ class CameraController(
 
                 val useCases = mutableListOf<androidx.camera.core.UseCase>()
 
-                // 1. Configurar la vista en la pantalla del celular (opcional)
                 if (previewView != null) {
                     val preview = Preview.Builder().build()
                     preview.surfaceProvider = previewView.surfaceProvider
                     useCases.add(preview)
                 }
 
-                // 2. Configurar el envío hacia el Encoder de video (CRÍTICO)
                 if (encoderSurface != null && encoderSurface.isValid) {
-                    val encoderPreview = Preview.Builder().setTargetResolution(android.util.Size(1280, 720)).build()
+
+                    val encoderPreview = Preview.Builder()
+                        .setResolutionSelector(
+                            ResolutionSelector.Builder()
+                                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+
+                                .setResolutionStrategy(
+
+                                    ResolutionStrategy(
+                                        Size(1280, 720),
+                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                                    )
+                                )
+                                .build()
+                        )
+                        .build()
 
                     encoderPreview.setSurfaceProvider { request ->
                         if (encoderSurface.isValid) {
                             request.provideSurface(
                                 encoderSurface,
                                 ContextCompat.getMainExecutor(context)
-                            ) { result ->
-                                Log.d("CamStudio", "Estado de encoder surface: $result")
-                            }
-                        } else {
-                            Log.e("CamStudio", "Encoder surface no es válida")
+                            ) {}
                         }
                     }
+
                     useCases.add(encoderPreview)
                 }
 
-                if (useCases.isEmpty()) {
-                    Log.e("CamStudio", "No hay superficies configuradas para la cámara")
-                    return@addListener
-                }
-
-                // Desvincular todo antes de volver a bindear
                 provider.unbindAll()
 
-                // Vinculamos todos los UseCases activos a la vez
                 provider.bindToLifecycle(
                     lifecycleOwner,
                     cameraSelector,
@@ -129,107 +135,17 @@ class CameraController(
                 )
 
                 isRunning = true
-                Log.d("CamStudio", "Cámara ${camera.id} iniciada con éxito")
+
+                onSwitching?.invoke(false)
 
             } catch (e: Exception) {
+                onSwitching?.invoke(false)
                 Log.e("CamStudio", "Error al iniciar la cámara", e)
             }
 
         }, ContextCompat.getMainExecutor(context))
     }
 
-    fun startCamera222(
-        camera: CameraSource,
-        previewView: PreviewView,
-        lifecycleOwner: LifecycleOwner,
-        encoderSurface: Surface? = null
-    ) {
-
-        val cameraProviderFuture =
-            ProcessCameraProvider.getInstance(context)
-
-        cameraProviderFuture.addListener({
-
-            val provider = cameraProviderFuture.get()
-
-            cameraProvider = provider
-
-            val preview = Preview.Builder()
-                .build()
-
-            preview.surfaceProvider =
-                previewView.surfaceProvider
-
-            val cameraSelector = CameraSelector.Builder()
-                .addCameraFilter { cameraInfos ->
-
-                    cameraInfos.filter { cameraInfo ->
-
-                        cameraInfo.toString().contains(
-                            camera.id
-                        )
-                    }
-                }
-                .build()
-            val encoderPreview =
-                if (encoderSurface != null) {
-
-                    Preview.Builder()
-                        .build()
-
-                } else {
-                    null
-                }
-            encoderPreview?.setSurfaceProvider { request ->
-
-                request.provideSurface(
-                    encoderSurface!!,
-                    ContextCompat.getMainExecutor(context)
-                ) { result ->
-
-                    Log.d(
-                        "CamStudio",
-                        "Encoder surface liberada: $result"
-                    )
-                }
-            }
-            try {
-
-                provider.unbindAll()
-
-                if (encoderPreview == null) {
-
-                    provider.bindToLifecycle(
-                        lifecycleOwner,
-                        cameraSelector,
-                        preview
-                    )
-
-                } else {
-                    provider.bindToLifecycle(
-                        lifecycleOwner,
-                        cameraSelector,
-                        preview,
-                        encoderPreview
-                    )
-                }
-
-                Log.d(
-                    "CamStudio",
-                    "Camera ${camera.id} started"
-                )
-
-            } catch (e: Exception) {
-
-                Log.e(
-                    "CamStudio",
-                    "Error starting camera",
-                    e
-                )
-            }
-
-        }, ContextCompat.getMainExecutor(context))
-    }
 
     fun stopCamera() {
 
@@ -243,70 +159,9 @@ class CameraController(
         )
     }
 
-    fun start(
-        camera: CameraSource,
-        surface: Surface,
-        lifecycleOwner: LifecycleOwner,
-    ) {
-        try {
-        if (isRunning) {
-            return
-        }
 
-        val cameraProviderFuture =
-            ProcessCameraProvider.getInstance(context)
-
-        cameraProviderFuture.addListener({
-
-            val provider = cameraProviderFuture.get()
-
-            cameraProvider = provider
-
-            val cameraSelector =
-                CameraSelector.Builder()
-                    .requireLensFacing(camera.facing)
-                    .build()
-            if (!provider.hasCamera(cameraSelector)) {
-                throw IllegalStateException(
-                    "La cámara seleccionada no está disponible: ${camera.name}"
-                )
-            }
-
-            val preview = Preview.Builder()
-                .build()
-
-            preview.setSurfaceProvider { request ->
-
-                request.provideSurface(
-                    surface,
-                    ContextCompat.getMainExecutor(context)
-                ) {
-                    // Surface liberado por CameraX
-                }
-            }
-
-            provider.unbindAll()
-
-            provider.bindToLifecycle(
-                lifecycleOwner,
-                cameraSelector,
-                preview
-            )
-
-            isRunning = true
-
-        }, ContextCompat.getMainExecutor(context))
-        } catch (e: Exception) {
-
-            System.out.println("error error error")
-            System.out.println(e)
-        }
-    }
 
     fun stop() {
-
-
-
         try {
             cameraProvider?.unbindAll()
             cameraProvider = null
@@ -321,11 +176,6 @@ class CameraController(
 
     fun isRunning(): Boolean {
         return isRunning
-    }
-
-    fun isBackCamera(): Boolean {
-        return cameraSelector ==
-                CameraSelector.DEFAULT_BACK_CAMERA
     }
 
 }
