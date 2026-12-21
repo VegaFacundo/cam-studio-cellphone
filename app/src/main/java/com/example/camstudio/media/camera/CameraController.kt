@@ -88,17 +88,27 @@ class CameraController(
                     .requireLensFacing(camera.facing)
                     .build()
 
+                // Both CameraX outputs share one capture session. Request the
+                // same supported cadence for the screen and MediaCodec.
+                val ranges = cameraSelector.filter(provider.availableCameraInfos)
+                    .first().supportedFrameRateRanges
+                val target = ranges.filter { it.upper == 30 }.maxByOrNull { it.lower }
+                Log.i("CamStudio", "CameraX fps ranges=$ranges target=$target")
+                fun previewBuilder() = Preview.Builder().apply {
+                    target?.let { setTargetFrameRate(it) }
+                }
+
                 val useCases = mutableListOf<androidx.camera.core.UseCase>()
 
                 if (previewView != null) {
-                    val preview = Preview.Builder().build()
+                    val preview = previewBuilder().build()
                     preview.surfaceProvider = previewView.surfaceProvider
                     useCases.add(preview)
                 }
 
                 if (encoderSurface != null && encoderSurface.isValid) {
 
-                    val encoderPreview = Preview.Builder()
+                    val encoderPreview = previewBuilder()
                         .setResolutionSelector(
                             ResolutionSelector.Builder()
                                 .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)

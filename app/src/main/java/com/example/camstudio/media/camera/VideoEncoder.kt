@@ -123,30 +123,11 @@ class VideoEncoder(
                                 )
 
                                 outputBuffer.get(data)
-                                val annexBData = convertToAnnexB(data, bufferInfo.flags)
-                                val hexPreview = data.take(12).joinToString(" ") { String.format("%02X", it) }
-
-                                if (outputBuffer != null && bufferInfo.size > 0) {
-                                    val innerData = ByteArray(bufferInfo.size)
-                                    outputBuffer.position(bufferInfo.offset)
-                                    outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
-                                    outputBuffer.get(innerData)
-
-                                    val processedData = convertToAnnexB(innerData, bufferInfo.flags)
-
-                                    if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
-                                        configBuffer = processedData
-                                        println("VideoEncoder: SPS/PPS guardado (${processedData.size} bytes)")
-                                    }
-
-                                    onEncodedData(
-                                        processedData,
-                                        bufferInfo.presentationTimeUs,
-                                        bufferInfo.flags
-                                    )
+                                val processedData = convertToAnnexB(data, bufferInfo.flags)
+                                if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                                    configBuffer = processedData
                                 }
-
-
+                                onEncodedData(processedData, bufferInfo.presentationTimeUs, bufferInfo.flags)
                             }
 
                             encoder.releaseOutputBuffer(
