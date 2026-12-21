@@ -1,18 +1,24 @@
 package com.example.camstudio.ui
 
 import CameraSelector
-import MicrophoneSelector
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import com.example.camstudio.R
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +44,7 @@ import com.example.camstudio.state.Device
 
 import android.app.Activity
 import android.view.WindowManager
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.DisposableEffect
 
 
@@ -166,108 +172,72 @@ fun CamStudioForm(
         }
 
         controllers.connection.onClientDisconnected = {
+            ContextCompat.getMainExecutor(context).execute { stopStreaming() }
+        }
+    }
+
+    DisposableEffect(controllers) {
+        onDispose {
+            controllers.connection.onClientConnected = null
+            controllers.connection.onClientDisconnected = null
+            controllers.connection.stop()
             stopStreaming()
         }
     }
 
-    LaunchedEffect(Unit) {
-        controllers.connection.start()
-        deviceState.cameras = controllers.camera.getAvailableCameras()
-        deviceState.microphones = controllers.microphone.getAvailableMicrophones()
-        deviceState.selectedCamera = deviceState.cameras.firstOrNull()
-        if (!hasCameraPermission) {
+    LaunchedEffect(hasCameraPermission) {
+        if (hasCameraPermission) {
+            deviceState.cameras = controllers.camera.getAvailableCameras()
+            deviceState.selectedCamera = deviceState.cameras.firstOrNull()
+            controllers.connection.start()
+        } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-
-        Text("CAM STUDIO")
-
-        Text("Camera")
-
-        CameraSelector  (
-            cameras = deviceState.cameras,
-            selectedCamera = deviceState.selectedCamera,
-            onCameraSelected = {
-                deviceState.selectedCamera = it
-            }
-        )
-
-        Text("Microphone")
-
-        MicrophoneSelector(
-            microphones = deviceState.microphones,
-            selectedMicrophone = deviceState.selectedMicrophone,
-            onMicrophoneSelected = {
-                deviceState.selectedMicrophone = it
-            }
-        )
-        ConnectionInfo(
-            ip = controllers.connection.ip,
-            port = 5000,
-            connected = true
-        )
-        Spacer(
-            modifier = Modifier.height(16.dp)
-        )
-
-
-
-        Button(
-            onClick = {
-
-                if (!hasCameraPermission) {
-
-                    cameraPermissionLauncher.launch(
-                        Manifest.permission.CAMERA
-                    )
-
-                    return@Button
-                }
-
-                deviceState.selectedCamera?.let { camera ->
-
-                    controllers.camera.startCamera(
-                        camera = camera,
-                        encoderSurface = controllers.videoEncoder.inputSurface,
-                        previewView = previewView,
-                        onSwitching = { switchingCamera = it }
-                    )
-
-                    cameraRunning = true
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
+    Surface(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.systemBarsPadding().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Start")
-        }
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Image(painterResource(R.drawable.camstudio_mark), null, Modifier.size(40.dp))
+                Text("Cam Studio", style = MaterialTheme.typography.headlineSmall)
+            }
 
-        OutlinedButton(
-            onClick = {
-                controllers.camera.stopCamera()
-
-                cameraRunning = false
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Stop")
-        }
-        if (cameraRunning) {
-
-            CameraPreview(
-                previewView = previewView,
-                modifier = Modifier.fillMaxWidth(),
-                switchingCamera = switchingCamera
+            val portState by controllers.connection.portState.collectAsState()
+            ConnectionInfo(
+                ip = controllers.connection.ip,
+                state = portState,
+                permission = hasCameraPermission,
+                onEdit = controllers.connection::selectPort,
+                onRetry = controllers.connection::retry
             )
+            if (!hasCameraPermission) {
+                OutlinedButton(onClick = {
+                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                }) {
+                    Text("Permitir cámara")
+                }
+            } else {
+                CameraSelector(
+                    cameras = deviceState.cameras,
+                    selectedCamera = deviceState.selectedCamera,
+                    onCameraSelected = { deviceState.selectedCamera = it }
+                )
+                if (cameraRunning) {
+                    CameraPreview(
+                        previewView = previewView,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        switchingCamera = switchingCamera
+                    )
+                } else if (portState.listening != null && portState.searching == null) {
+                    Text("En la PC, ingresá la IP y el puerto y elegí Conectar.",
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
-
     }
 }
 

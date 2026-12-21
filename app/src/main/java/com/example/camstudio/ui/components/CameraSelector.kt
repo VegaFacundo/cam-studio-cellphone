@@ -12,6 +12,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.example.camstudio.model.CameraSource
 
+private fun CameraSource.label() = when (name) {
+    "front" -> "Cámara frontal"
+    "back" -> "Cámara trasera"
+    "ext" -> "Cámara externa"
+    else -> name
+}
+
 @Composable
 fun CameraSelector(
     cameras: List<CameraSource>,
@@ -32,7 +39,7 @@ fun CameraSelector(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                selectedCamera?.name ?: "Select camera"
+                selectedCamera?.label() ?: "Elegir cámara"
             )
         }
 
@@ -47,7 +54,7 @@ fun CameraSelector(
 
                 DropdownMenuItem(
                     text = {
-                        Text(camera.name)
+                        Text(camera.label())
                     },
                     onClick = {
                         onCameraSelected(camera)
